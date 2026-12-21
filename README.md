@@ -298,4 +298,4 @@ MIT. See [LICENSE](LICENSE).
 
 **Related projects:** [route-switch](https://route-switch.skelfresearch.com) (self-improving LLM gateway), [promptel](https://promptel.skelfresearch.com) (declarative prompt DSL), [anouk](https://anouk.skelfresearch.com) (AI browser extensions)
 
-<sub>Released under MIT / Apache-2.0. © Skelf Research Limited.</sub>
+<sub>Released under the MIT License. © Skelf Research Limited.</sub>
