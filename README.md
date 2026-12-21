@@ -272,9 +272,15 @@ npm run format
 
 ---
 
+## Releasing
+
+1. Move the `[Unreleased]` entries in `CHANGELOG.md` under a new `## [X.Y.Z] - YYYY-MM-DD` heading and set the same version in `package.json`.
+2. Commit, then tag and push the tag: `git tag vX.Y.Z && git push origin vX.Y.Z`.
+3. The Release workflow creates the GitHub Release with that changelog section as its notes. It fails if the section is missing.
+
 ## License
 
-MIT
+MIT. See [LICENSE](LICENSE).
 
 ---
 
