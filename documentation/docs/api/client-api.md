@@ -165,13 +165,9 @@ private async getSessionToken(): Promise<string>
 
 Gets the current session token, creating a new session if needed.
 
-### generateRequestSignature() (private)
+### Request signing
 
-```typescript
-private generateRequestSignature(method: string, url: string, body: any): string
-```
-
-Generates a signature for request integrity verification.
+When `sessionOptions.enableRequestSigning` is true (the default) and the server returned a `signingKey` from `POST /session`, each request carries `X-Timestamp` and `X-Request-Signature`: a hex HMAC-SHA256 over `METHOD\nPATH\nTIMESTAMP\nBODY` computed with the Web Crypto API. The server verifies it with the same key and rejects timestamps more than 5 minutes off.
 
 ### fetchWithTimeout() (private)
 

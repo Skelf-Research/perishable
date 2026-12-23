@@ -17,6 +17,6 @@
   },
   "securityOptions": {
     "enableCORS": true,
-    "allowedOrigins": ["*"]
+    "allowedOrigins": ["http://localhost:5173"]
   }
 }

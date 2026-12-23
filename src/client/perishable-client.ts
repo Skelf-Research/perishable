@@ -1,5 +1,6 @@
 import { OpenAI } from 'openai';
 import { Fingerprinter } from './fingerprint';
+import { signRequest } from '../shared/signature';
 
 export interface PerishableClientOptions {
   /**
@@ -43,6 +44,7 @@ export interface SessionData {
   sessionId: string;
   expiresAt: number;
   fingerprint: string;
+  signingKey?: string; // Per-session HMAC key returned by POST /session
 }
 
 export class PerishableClient {
@@ -136,7 +138,7 @@ export class PerishableClient {
       }
 
       const data = await response.json();
-      const { token, sessionId } = data;
+      const { token, sessionId, signingKey } = data;
       
       // Store session data
       this.sessionData = {
@@ -144,6 +146,7 @@ export class PerishableClient {
         sessionId,
         expiresAt: Date.now() + (30 * 60 * 1000), // 30 minutes from now
         fingerprint,
+        ...(typeof signingKey === 'string' ? { signingKey } : {}),
       };
       
       return token;
@@ -186,28 +189,6 @@ export class PerishableClient {
   }
 
   /**
-   * Generate a request signature
-   */
-  private generateRequestSignature(method: string, url: string, body: any): string {
-    // Create a signature string from request details
-    const signatureString = `${method}|${url}|${JSON.stringify(body)}|${this.sessionData?.sessionId || ''}|${Date.now()}`;
-    
-    // In a real implementation, we would use a proper HMAC signature
-    // For now, we'll use a simple hash
-    return this.simpleHash(signatureString);
-  }
-
-  private simpleHash(str: string): string {
-    let hash = 0;
-    for (let i = 0; i < str.length; i++) {
-      const char = str.charCodeAt(i);
-      hash = (hash << 5) - hash + char;
-      hash = hash & hash; // Convert to 32bit integer
-    }
-    return hash.toString(36);
-  }
-
-  /**
    * Make a request to the OpenAI API through the proxy
    */
   public async makeRequest(endpoint: string, options: RequestInit = {}): Promise<Response> {
@@ -232,27 +213,31 @@ export class PerishableClient {
       ...options.headers as Record<string, string>,
     };
     
-    // Add request signature if enabled
-    if (this.enableRequestSigning) {
-      const signature = this.generateRequestSignature(
-        options.method || 'GET',
-        endpoint,
-        options.body ? JSON.parse(options.body.toString()) : {}
-      );
-      
-      headers['X-Request-Signature'] = signature;
-      headers['X-Timestamp'] = Date.now().toString();
-    }
-    
     // Add fingerprint to body
     const body = options.body ? JSON.parse(options.body.toString()) : {};
     body.fingerprint = fingerprint;
+    const bodyString = JSON.stringify(body);
+    
+    // Sign the exact method, path, timestamp and body that are sent
+    // (HMAC-SHA256 with the session's signing key, verified by the server)
+    const signingKey = this.sessionData?.signingKey;
+    if (this.enableRequestSigning && signingKey) {
+      const timestamp = Date.now().toString();
+      headers['X-Timestamp'] = timestamp;
+      headers['X-Request-Signature'] = await signRequest(
+        signingKey,
+        options.method || 'GET',
+        endpoint,
+        timestamp,
+        bodyString
+      );
+    }
     
     // Make request to proxy server with retry logic
     return await this.fetchWithRetry(`${this.proxyUrl}${endpoint}`, {
       ...options,
       headers,
-      body: JSON.stringify(body),
+      body: bodyString,
     });
   }
 

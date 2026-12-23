@@ -89,7 +89,7 @@ const proxy = new server.PerishableServer({
   openaiApiKey: process.env.OPENAI_API_KEY,
   sessionOptions: {
     timeout: 30 * 60 * 1000,  // 30 minutes
-    jwtSecret: 'your-secret'   // Custom JWT secret (auto-generated if not set)
+    jwtSecret: process.env.PERISHABLE_JWT_SECRET  // 32+ random characters; random per process if unset
   }
 });
 ```
@@ -107,6 +107,8 @@ const proxy = new server.PerishableServer({
   }
 });
 ```
+
+`allowedOrigins` defaults to `[]` (no cross-origin access). Listed origins are echoed back with `Access-Control-Allow-Credentials: true`; `'*'` allows any origin but never with credentials.
 
 ## API Endpoints
 
