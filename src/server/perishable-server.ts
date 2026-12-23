@@ -2,6 +2,13 @@ import express, { Request, Response } from 'express';
 import { OpenAI } from 'openai';
 import { RateLimiterMemory } from 'rate-limiter-flexible';
 import jwt from 'jsonwebtoken';
+import {
+  corsHeadersFor,
+  generateSessionId,
+  generateSigningKey,
+  resolveJwtSecret,
+  verifyRequestSignature,
+} from './security';
 
 export interface PerishableServerOptions {
   /**
@@ -43,7 +50,12 @@ export interface PerishableServerOptions {
    */
   sessionOptions?: {
     timeout?: number; // Session timeout in milliseconds
-    jwtSecret?: string; // Secret for JWT signing
+    /**
+     * Secret for JWT signing. Falls back to the PERISHABLE_JWT_SECRET
+     * environment variable; if neither is set, a random secret is generated
+     * for this process and a warning is printed.
+     */
+    jwtSecret?: string;
   };
   
   /**
@@ -51,7 +63,17 @@ export interface PerishableServerOptions {
    */
   securityOptions?: {
     enableCORS?: boolean;
+    /**
+     * Origins allowed to call the proxy from a browser. Listed origins are
+     * echoed back with credentials allowed; '*' allows any origin without
+     * credentials. Default: [] (no cross-origin access).
+     */
     allowedOrigins?: string[];
+    /**
+     * Reject /openai requests that do not carry a valid X-Request-Signature.
+     * Default: false (unsigned requests are accepted; signed ones are verified).
+     */
+    requireRequestSignature?: boolean;
     enableHelmet?: boolean;
     enableCompression?: boolean;
   };
@@ -63,6 +85,7 @@ interface SessionData {
   createdAt: number;
   lastAccessed: number;
   entropyData?: string; // Store entropy data for validation
+  signingKey: string; // Per-session HMAC key for request signatures
 }
 
 export class PerishableServer {
@@ -78,6 +101,8 @@ export class PerishableServer {
   private minEntropyThreshold: number;
   private allowedOrigins: string[];
   private jwtSecret: string;
+  private jwtSecretSource: 'options' | 'environment' | 'generated';
+  private requireRequestSignature: boolean;
 
   constructor(options: PerishableServerOptions) {
     this.app = express();
@@ -89,9 +114,11 @@ export class PerishableServer {
     this.sessions = new Map();
     
     // Set up session options
-    const { timeout = 30 * 60 * 1000, jwtSecret = this.generateSecret() } = options.sessionOptions || {}; // 30 minutes default
+    const { timeout = 30 * 60 * 1000, jwtSecret } = options.sessionOptions || {}; // 30 minutes default
     this.sessionTimeout = timeout;
-    this.jwtSecret = jwtSecret;
+    const resolvedSecret = resolveJwtSecret(jwtSecret);
+    this.jwtSecret = resolvedSecret.secret;
+    this.jwtSecretSource = resolvedSecret.source;
     
     // Set up rate limiting
     const { 
@@ -122,10 +149,12 @@ export class PerishableServer {
     // Set up security options
     const { 
       enableCORS = true,
-      allowedOrigins = ['*']
+      allowedOrigins = [],
+      requireRequestSignature = false
     } = options.securityOptions || {};
     
-    this.allowedOrigins = allowedOrigins;
+    this.allowedOrigins = enableCORS ? allowedOrigins : [];
+    this.requireRequestSignature = requireRequestSignature;
     
     this.setupMiddleware();
     this.setupRoutes();
@@ -134,20 +163,21 @@ export class PerishableServer {
 
   private setupMiddleware(): void {
     // Parse JSON bodies
-    this.app.use(express.json({ limit: '10mb' }));
+    // Keep the raw body so request signatures can be verified byte-for-byte
+    this.app.use(express.json({
+      limit: '10mb',
+      verify: (req, _res, buf) => {
+        (req as any).rawBody = buf.toString('utf8');
+      }
+    }));
     
-    // Add CORS headers if enabled
+    // Add CORS headers for allowed origins only
     if (this.allowedOrigins.length > 0) {
       this.app.use((req, res, next) => {
-        const origin = req.get('Origin');
-        const allowedOrigin = this.allowedOrigins.includes('*') || 
-                             this.allowedOrigins.includes(origin || '') ?
-                             origin : this.allowedOrigins[0];
-        
-        res.header('Access-Control-Allow-Origin', allowedOrigin || '*');
-        res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
-        res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Authorization, X-Session-ID, X-Request-Signature');
-        res.header('Access-Control-Allow-Credentials', 'true');
+        const headers = corsHeadersFor(req.get('Origin'), this.allowedOrigins);
+        for (const [name, value] of Object.entries(headers)) {
+          res.header(name, value);
+        }
         next();
       });
     }
@@ -178,7 +208,7 @@ export class PerishableServer {
     });
     
     // Session validation middleware using JWT
-    this.app.use('/openai/*', (req: Request, res: Response, next) => {
+    this.app.use('/openai/*', async (req: Request, res: Response, next) => {
       const authHeader = req.header('Authorization');
       const signatureHeader = req.header('X-Request-Signature');
       
@@ -194,7 +224,7 @@ export class PerishableServer {
       
       try {
         // Verify JWT token
-        const decoded = jwt.verify(token, this.jwtSecret) as any;
+        const decoded = jwt.verify(token, this.jwtSecret, { algorithms: ['HS256'] }) as any;
         
         // Check if token is expired
         if (Date.now() > decoded.exp * 1000) {
@@ -226,12 +256,17 @@ export class PerishableServer {
           }
         }
         
-        // Validate request signature if provided
-        if (signatureHeader && !this.validateRequestSignature(req, signatureHeader, decoded.sessionId)) {
-          return res.status(401).json({ 
-            error: 'Invalid signature',
-            message: 'Request signature is invalid'
-          });
+        // Validate request signature if provided (or if required)
+        if (signatureHeader || this.requireRequestSignature) {
+          const valid = signatureHeader
+            ? await this.validateRequestSignature(req, signatureHeader, decoded.sessionId)
+            : false;
+          if (!valid) {
+            return res.status(401).json({ 
+              error: 'Invalid signature',
+              message: 'Request signature is missing or invalid'
+            });
+          }
         }
         
         // Add session data to request for use in routes
@@ -300,6 +335,8 @@ export class PerishableServer {
         // Generate a new session ID
         const sessionId = this.generateSessionId();
         
+        const signingKey = generateSigningKey();
+        
         // Create JWT token
         const token = jwt.sign(
           {
@@ -308,7 +345,8 @@ export class PerishableServer {
             createdAt: Date.now(),
             exp: Math.floor(Date.now() / 1000) + (this.sessionTimeout / 1000)
           },
-          this.jwtSecret
+          this.jwtSecret,
+          { algorithm: 'HS256' }
         );
         
         // Store session data
@@ -317,7 +355,8 @@ export class PerishableServer {
           fingerprint,
           createdAt: Date.now(),
           lastAccessed: Date.now(),
-          entropyData
+          entropyData,
+          signingKey
         };
         
         this.sessions.set(sessionId, sessionData);
@@ -327,6 +366,7 @@ export class PerishableServer {
           token,
           sessionId,
           expiresAt: Date.now() + this.sessionTimeout,
+          signingKey,
         });
       } catch (error) {
         console.error('Error creating session:', error);
@@ -381,14 +421,7 @@ export class PerishableServer {
   }
 
   private generateSessionId(): string {
-    return Math.random().toString(36).substring(2, 15) + 
-           Math.random().toString(36).substring(2, 15);
-  }
-
-  private generateSecret(): string {
-    return Math.random().toString(36).substring(2) + 
-           Math.random().toString(36).substring(2) + 
-           Math.random().toString(36).substring(2);
+    return generateSessionId();
   }
 
   private setupSessionCleanup(): void {
@@ -414,27 +447,21 @@ export class PerishableServer {
   }
 
   /**
-   * Validate request signature
+   * Validate an HMAC-SHA256 request signature against the session's signing key
    */
-  private validateRequestSignature(req: Request, signature: string, sessionId: string): boolean {
-    // Create a signature string from request details
-    const signatureString = `${req.method}|${req.url}|${JSON.stringify(req.body)}|${sessionId}|${req.header('X-Timestamp') || ''}`;
-    
-    // In a real implementation, we would use a proper HMAC signature
-    // For now, we'll use a simple hash comparison
-    const expectedSignature = this.simpleHash(signatureString);
-    
-    return signature === expectedSignature;
-  }
-
-  private simpleHash(str: string): string {
-    let hash = 0;
-    for (let i = 0; i < str.length; i++) {
-      const char = str.charCodeAt(i);
-      hash = (hash << 5) - hash + char;
-      hash = hash & hash; // Convert to 32bit integer
+  private async validateRequestSignature(req: Request, signature: string, sessionId: string): Promise<boolean> {
+    const session = this.sessions.get(sessionId);
+    if (!session) {
+      return false;
     }
-    return hash.toString(36);
+    return verifyRequestSignature({
+      signingKey: session.signingKey,
+      signature,
+      method: req.method,
+      path: req.originalUrl,
+      timestamp: req.header('X-Timestamp'),
+      body: (req as any).rawBody ?? '',
+    });
   }
 
   public start(): void {
@@ -444,7 +471,8 @@ export class PerishableServer {
       console.log(`Fingerprint validation: ${this.enableFingerprintValidation ? 'enabled' : 'disabled'}`);
       console.log(`Max sessions per fingerprint: ${this.maxSessionsPerFingerprint}`);
       console.log(`Entropy validation: ${this.enableEntropyValidation ? 'enabled' : 'disabled'}`);
-      console.log(`JWT secret: ${this.jwtSecret.substring(0, 10)}...`); // Show only first 10 chars
+      console.log(`JWT secret: ${this.jwtSecretSource === 'generated' ? 'generated for this process' : 'configured'}`);
+      console.log(`CORS allowed origins: ${this.allowedOrigins.length > 0 ? this.allowedOrigins.join(', ') : 'none'}`);
     });
   }
 }

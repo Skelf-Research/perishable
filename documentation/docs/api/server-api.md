@@ -49,14 +49,15 @@ new PerishableServer(options: PerishableServerOptions)
 | Property | Type | Default | Description |
 |----------|------|---------|-------------|
 | `timeout` | `number` | `1800000` | Session timeout (30 minutes in ms) |
-| `jwtSecret` | `string` | Auto-generated | Secret for JWT signing |
+| `jwtSecret` | `string` | `PERISHABLE_JWT_SECRET`, else random per process | Secret for JWT signing (use 32+ random characters). If neither is set, a random secret is generated at startup with a warning; sessions then do not survive restarts or span instances. |
 
 ### securityOptions
 
 | Property | Type | Default | Description |
 |----------|------|---------|-------------|
 | `enableCORS` | `boolean` | `true` | Enable CORS headers |
-| `allowedOrigins` | `string[]` | `['*']` | Allowed origins for CORS |
+| `allowedOrigins` | `string[]` | `[]` | Origins allowed to call the proxy from a browser. Listed origins are echoed back with credentials allowed; `'*'` allows any origin without credentials. Empty means no cross-origin access. |
+| `requireRequestSignature` | `boolean` | `false` | Reject `/openai` requests without a valid `X-Request-Signature` (HMAC-SHA256). |
 
 ## Example
 
@@ -118,7 +119,8 @@ Rate limiting: 100 requests per 60 seconds
 Fingerprint validation: enabled
 Max sessions per fingerprint: 5
 Entropy validation: enabled
-JWT secret: abc123def4...
+JWT secret: configured
+CORS allowed origins: https://myapp.com
 ```
 
 ---
