@@ -24,7 +24,7 @@
     "openrouter",
     "compatible"
   ],
-  "author": "Dipankar Sarkar <me@dipankar.name>",
+  "author": "Dipankar Sarkar <25072+dipankar@users.noreply.github.com>",
   "license": "MIT",
   "description": "A secure proxy for OpenAI (and compatible) APIs that prevents key abuse. You will never have to worry about exposing your keys when vibecoding.",
   "devDependencies": {
