@@ -35,6 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `initEntropyCollection()` registers its listeners only once, and stored samples are capped at the last 200 entries (#19).
 - `perishable-proxy --version` reports the real package version instead of a hard-coded `1.0.0` (#11).
 
 [Unreleased]: https://github.com/Skelf-Research/perishable/commits/main

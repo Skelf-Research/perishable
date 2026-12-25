@@ -4,6 +4,8 @@
  */
 export class Fingerprinter {
   private static entropyCollected: boolean = false;
+  private static listenersAttached: boolean = false;
+  private static readonly MAX_SAMPLES = 200;
   private static mouseMovements: Array<{x: number, y: number, time: number}> = [];
   private static keyPresses: Array<{key: string, time: number}> = [];
   private static startTime: number = Date.now();
@@ -16,7 +18,7 @@ export class Fingerprinter {
     if (typeof document === 'undefined') return;
 
     // Only initialize once
-    if (this.entropyCollected) return;
+    if (this.listenersAttached) return;
     
     // Listen for mouse movements
     document.addEventListener('mousemove', (e) => {
@@ -25,6 +27,9 @@ export class Fingerprinter {
         y: e.clientY,
         time: Date.now()
       });
+      if (this.mouseMovements.length > this.MAX_SAMPLES) {
+        this.mouseMovements.shift();
+      }
     });
 
     // Listen for key presses
@@ -33,7 +38,12 @@ export class Fingerprinter {
         key: e.key,
         time: Date.now()
       });
+      if (this.keyPresses.length > this.MAX_SAMPLES) {
+        this.keyPresses.shift();
+      }
     });
+
+    this.listenersAttached = true;
   }
 
   /**
