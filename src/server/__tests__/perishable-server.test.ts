@@ -84,6 +84,34 @@ describe('PerishableServer', () => {
     expect(httpServer.listening).toBe(false);
   });
 
+  it('returns Retry-After on rate-limited responses', async () => {
+    const server = new PerishableServer({
+      openaiApiKey: 'test-key',
+      port: 0,
+      rateLimitOptions: { points: 1, duration: 60 },
+    });
+    const httpServer = await server.start();
+    try {
+      const address = httpServer.address();
+      if (!address || typeof address === 'string') throw new Error('expected a TCP address');
+      const url = `http://127.0.0.1:${address.port}/health`;
+
+      const first = await fetch(url);
+      expect(first.status).toBe(200);
+
+      const second = await fetch(url);
+      expect(second.status).toBe(429);
+      const retryAfter = second.headers.get('retry-after');
+      expect(retryAfter).toMatch(/^[0-9]+$/);
+      const seconds = Number(retryAfter);
+      expect(Number.isInteger(seconds)).toBe(true);
+      expect(seconds).toBeGreaterThan(0);
+      expect(seconds).toBeLessThanOrEqual(60);
+    } finally {
+      await server.stop();
+    }
+  });
+
   it('forwards /openai requests to the upstream without duplicating the prefix', async () => {
     const server = new PerishableServer({ openaiApiKey: 'test-key', port: 0 });
     const httpServer = await server.start();

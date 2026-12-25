@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Rate-limited responses include a `Retry-After` header in whole seconds (#21).
 - Proxy that lets frontends call OpenAI or any OpenAI-compatible API (Anthropic, OpenRouter, Ollama) without exposing the API key.
 - Bot protection with browser fingerprinting and entropy collection.
 - Per-client rate limiting and JWT sessions with automatic expiry.

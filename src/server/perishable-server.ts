@@ -173,6 +173,14 @@ export class PerishableServer {
         await this.rateLimiter.consume(clientId);
         next();
       } catch (error) {
+        if (error instanceof Error) {
+          next(error);
+          return;
+        }
+        const rejection = error as { msBeforeNext?: number };
+        if (typeof rejection.msBeforeNext === 'number') {
+          res.set('Retry-After', String(Math.ceil(rejection.msBeforeNext / 1000)));
+        }
         res.status(429).json({ 
           error: 'Rate limit exceeded',
           message: 'Too many requests, please try again later'
