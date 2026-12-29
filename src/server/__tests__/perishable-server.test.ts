@@ -129,4 +129,89 @@ describe('PerishableServer', () => {
       await server.stop();
     }
   });
+
+  it('passes through a non-JSON upstream response with its status, body, and content type', async () => {
+    const server = new PerishableServer({ openaiApiKey: 'test-key', port: 0 });
+    const httpServer = await server.start();
+    const realFetch = globalThis.fetch;
+    try {
+      const address = httpServer.address();
+      if (!address || typeof address === 'string') throw new Error('expected a TCP address');
+      const base = `http://127.0.0.1:${address.port}`;
+
+      const sessionResponse = await realFetch(`${base}/session`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fingerprint: 'a'.repeat(60) }),
+      });
+      expect(sessionResponse.status).toBe(200);
+      const { token } = (await sessionResponse.json()) as { token: string };
+
+      const html = '<html><body>503 Service Unavailable</body></html>';
+      vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        if (url.startsWith('https://api.openai.com')) {
+          return new Response(html, {
+            status: 503,
+            headers: { 'Content-Type': 'text/html' },
+          });
+        }
+        return realFetch(input, init);
+      });
+
+      const response = await realFetch(`${base}/openai/chat/completions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ model: 'gpt-4o-mini', messages: [] }),
+      });
+      expect(response.status).toBe(503);
+      expect(response.headers.get('content-type')).toContain('text/html');
+      expect(await response.text()).toBe(html);
+    } finally {
+      vi.unstubAllGlobals();
+      await server.stop();
+    }
+  });
+
+  it('still returns JSON upstream responses as JSON', async () => {
+    const server = new PerishableServer({ openaiApiKey: 'test-key', port: 0 });
+    const httpServer = await server.start();
+    const realFetch = globalThis.fetch;
+    try {
+      const address = httpServer.address();
+      if (!address || typeof address === 'string') throw new Error('expected a TCP address');
+      const base = `http://127.0.0.1:${address.port}`;
+
+      const sessionResponse = await realFetch(`${base}/session`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fingerprint: 'a'.repeat(60) }),
+      });
+      expect(sessionResponse.status).toBe(200);
+      const { token } = (await sessionResponse.json()) as { token: string };
+
+      vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        if (url.startsWith('https://api.openai.com')) {
+          return new Response(JSON.stringify({ id: 'chatcmpl-test' }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        return realFetch(input, init);
+      });
+
+      const response = await realFetch(`${base}/openai/chat/completions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ model: 'gpt-4o-mini', messages: [] }),
+      });
+      expect(response.status).toBe(200);
+      expect(response.headers.get('content-type')).toContain('application/json');
+      expect(await response.json()).toEqual({ id: 'chatcmpl-test' });
+    } finally {
+      vi.unstubAllGlobals();
+      await server.stop();
+    }
+  });
 });

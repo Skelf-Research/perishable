@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - The server starts on Express 5: the `/openai` routes no longer use an unnamed `*` wildcard (#9).
+- The proxy passes non-JSON upstream responses (HTML error pages, plain text, audio) through with their real status instead of returning a generic 500 (#13).
 
 ### Fixed
 

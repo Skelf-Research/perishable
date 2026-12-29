@@ -360,8 +360,8 @@ export class PerishableServer {
           body: JSON.stringify(req.body),
         });
         
-        // Get response data
-        const data = await openaiResponse.json();
+        // Read response body as bytes so JSON and non-JSON responses pass through unchanged
+        const data = Buffer.from(await openaiResponse.arrayBuffer());
         
         // Update last accessed time
         if (session && session.sessionId) {
@@ -371,8 +371,12 @@ export class PerishableServer {
           }
         }
         
-        // Send response back to client
-        res.status(openaiResponse.status).json(data);
+        // Send response back to client with the upstream status, content type and body
+        const contentType = openaiResponse.headers.get('content-type');
+        if (contentType) {
+          res.setHeader('Content-Type', contentType);
+        }
+        res.status(openaiResponse.status).send(data);
       } catch (error) {
         console.error('Error proxying request to OpenAI:', error);
         res.status(500).json({ 
