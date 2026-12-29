@@ -5,6 +5,54 @@ import fs from 'fs';
 import path from 'path';
 import { Command } from 'commander';
 
+export interface CliOptions {
+  config?: string;
+  port?: string;
+  openaiApiKey?: string;
+  openaiBaseUrl?: string;
+}
+
+export interface ResolvedOptions extends Omit<PerishableServerOptions, 'openaiApiKey' | 'openaiBaseUrl'> {
+  openaiApiKey?: string;
+  openaiBaseUrl?: string;
+}
+
+export function resolveOptions(
+  cliOptions: CliOptions,
+  env: NodeJS.ProcessEnv,
+  fileConfig: Partial<PerishableServerOptions>
+): ResolvedOptions {
+  const resolved: ResolvedOptions = { ...fileConfig };
+
+  const openaiApiKey =
+    cliOptions.openaiApiKey ||
+    env.OPENAI_API_KEY ||
+    fileConfig.openaiApiKey;
+
+  if (openaiApiKey) {
+    resolved.openaiApiKey = openaiApiKey;
+  } else {
+    delete resolved.openaiApiKey;
+  }
+
+  const openaiBaseUrl =
+    cliOptions.openaiBaseUrl ||
+    env.OPENAI_BASE_URL ||
+    fileConfig.openaiBaseUrl;
+
+  if (openaiBaseUrl) {
+    resolved.openaiBaseUrl = openaiBaseUrl;
+  } else {
+    delete resolved.openaiBaseUrl;
+  }
+
+  if (cliOptions.port) {
+    resolved.port = parseInt(cliOptions.port, 10);
+  }
+
+  return resolved;
+}
+
 const packageJson = JSON.parse(
   fs.readFileSync(path.join(__dirname, '..', '..', 'package.json'), 'utf8')
 ) as { version: string };
@@ -20,8 +68,8 @@ program
   .option('-p, --port <number>', 'Port to run the server on')
   .option('--openai-api-key <key>', 'OpenAI API key')
   .option('--openai-base-url <url>', 'OpenAI API base URL')
-  .action(async (options) => {
-    let config: Partial<PerishableServerOptions> = {};
+  .action(async (options: CliOptions) => {
+    let fileConfig: Partial<PerishableServerOptions> = {};
     
     // Determine config file path
     let configPath = '';
@@ -39,7 +87,7 @@ program
     if (configPath) {
       try {
         const configFile = fs.readFileSync(configPath, 'utf8');
-        config = JSON.parse(configFile);
+        fileConfig = JSON.parse(configFile);
         console.log(`Loaded configuration from ${configPath}`);
       } catch (error) {
         console.error(`Error loading config file: ${error}`);
@@ -47,40 +95,23 @@ program
       }
     }
     
-    // Override with command line options
-    if (options.port) {
-      config.port = parseInt(options.port, 10);
-    }
+    // Resolve precedence: CLI flag, then environment, then config file
+    const config = resolveOptions(options, process.env, fileConfig);
     
-    if (options.openaiBaseUrl) {
-      config.openaiBaseUrl = options.openaiBaseUrl;
-    }
-    
-    // Get OpenAI API key from options, environment, or config
-    const openaiApiKey = 
-      options.openaiApiKey || 
-      process.env.OPENAI_API_KEY || 
-      config.openaiApiKey;
-    
-    // Get OpenAI base URL from options, environment, or config
-    const openaiBaseUrl = 
-      options.openaiBaseUrl || 
-      process.env.OPENAI_BASE_URL || 
-      config.openaiBaseUrl;
-    
-    if (!openaiApiKey) {
+    if (!config.openaiApiKey) {
       console.error('OpenAI API key is required. Provide it via --openai-api-key, OPENAI_API_KEY environment variable, or in the config file.');
       process.exit(1);
     }
     
     // Create and start the server
     const server = new PerishableServer({
-      openaiApiKey,
-      openaiBaseUrl,
-      ...config
+      ...config,
+      openaiApiKey: config.openaiApiKey
     });
     
     server.start();
   });
 
-program.parse();
+if (require.main === module) {
+  program.parse();
+}

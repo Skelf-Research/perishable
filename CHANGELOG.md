@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - The server starts on Express 5: the `/openai` routes no longer use an unnamed `*` wildcard (#9).
+- `perishable-proxy`: `--openai-api-key`, `OPENAI_API_KEY` and `OPENAI_BASE_URL` now override the config file instead of being overridden by it (#10).
 
 ### Fixed
 
