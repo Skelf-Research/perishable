@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { parsePortOrExit } from './port';
 import { PerishableServer, PerishableServerOptions } from './perishable-server';
 import fs from 'fs';
 import path from 'path';
@@ -48,8 +49,8 @@ program
     }
     
     // Override with command line options
-    if (options.port) {
-      config.port = parseInt(options.port, 10);
+    if (options.port !== undefined) {
+      config.port = parsePortOrExit(options.port);
     }
     
     if (options.openaiBaseUrl) {

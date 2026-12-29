@@ -36,5 +36,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - `perishable-proxy --version` reports the real package version instead of a hard-coded `1.0.0` (#11).
+- `perishable-proxy` rejects an invalid `--port` or `PORT` with a clear message instead of a stack trace (#12).
 
 [Unreleased]: https://github.com/Skelf-Research/perishable/commits/main

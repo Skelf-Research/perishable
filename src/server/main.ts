@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
-import { PerishableServer } from './perishable-server';
+import { parsePortOrExit } from './port';
+import { PerishableServer, PerishableServerOptions } from './perishable-server';
 
 // Get the OpenAI API key from environment variables
 const openaiApiKey = process.env.OPENAI_API_KEY;
@@ -11,9 +12,9 @@ if (!openaiApiKey) {
 }
 
 // Prepare server options
-const serverOptions: any = {
+const serverOptions: PerishableServerOptions = {
   openaiApiKey,
-  port: parseInt(process.env.PORT || '3000', 10)
+  port: parsePortOrExit(process.env.PORT ?? '3000')
 };
 
 // Add base URL if provided
